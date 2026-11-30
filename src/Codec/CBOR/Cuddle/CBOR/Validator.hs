@@ -9,6 +9,8 @@ module Codec.CBOR.Cuddle.CBOR.Validator (
   validateFromName,
   validateFromGRef,
   validateTerm,
+  validateNoDuplicates,
+  validateAssocMap,
   ValidatorPhase,
   ValidateCBORError (..),
 ) where
@@ -745,22 +747,17 @@ validateList le terms rule =
 --------------------------------------------------------------------------------
 -- Maps
 
-validateMapBlock ::
-  [(Term, Term)] ->
-  [CTree ValidatorPhase] ->
-  ValidatorT MapBlock ()
-validateMapBlock terms rules = do
-  checkDuplicates $ toCanonical . fst <$> terms
-  _ <- matchSeq [] rules terms
-  pure ()
+validateNoDuplicates :: [Term] -> ValidatorT MapBlock ()
+validateNoDuplicates = go mempty . fmap toCanonical
   where
-    checkDuplicates = go mempty
-      where
-        go _ [] = pure ()
-        go seen (k : ts)
-          | k `Set.member` seen = failWith $ MapDuplicateKeys k
-          | otherwise = go (Set.insert k seen) ts
+    go _ [] = pure ()
+    go seen (k : ts)
+      | k `Set.member` seen = failWith $ MapDuplicateKeys k
+      | otherwise = go (Set.insert k seen) ts
 
+validateAssocMap :: [(Term, Term)] -> [CTree ValidatorPhase] -> ValidatorT MapBlock ()
+validateAssocMap terms rules = void $ matchSeq [] rules terms
+  where
     matchSingle ::
       CTree ValidatorPhase ->
       [(Term, Term)] ->
@@ -821,6 +818,14 @@ validateMapBlock terms rules = do
           matchSeq [] (reverse tried <> maybeToList r' <> rs) rest
       )
         <|> matchSeq (r : tried) rs ts
+
+validateMapBlock ::
+  [(Term, Term)] ->
+  [CTree ValidatorPhase] ->
+  ValidatorT MapBlock ()
+validateMapBlock terms rules = do
+  validateNoDuplicates $ fst <$> terms
+  validateAssocMap terms rules
 
 validateMap ::
   HasCallStack =>
