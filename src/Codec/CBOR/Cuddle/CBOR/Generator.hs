@@ -129,6 +129,7 @@ import Test.AntiGen (
   antiChoose,
   faultyBool,
   faultyNum,
+  guardBranch,
   reweigh,
   runAntiGen,
   (#!),
@@ -511,14 +512,14 @@ genMap nodes = simpleGen $ do
         unS x = error $ "Expected single, got " <> show x
         genFromNode n = unS <$> scale (`div` 2) (tgGenerator $ genForCTree n)
         go !n
-          | n > 0 = do
-              k <- genFromNode kNode #! "key"
-              if toCanonical k `notElem` canonicalKeys
-                then do
-                  v <- genFromNode vNode #! "value"
-                  pure $ Just (k, v)
-                else go (n - 1)
+          | n > 0 = tryGen `branch` go (n - 1)
           | otherwise = pure Nothing
+          where
+            tryGen = do
+              k <- genFromNode kNode #! "key"
+              guardBranch $ toCanonical k `notElem` canonicalKeys
+              v <- genFromNode vNode #! "value"
+              pure $ Just (k, v)
         reuseKey = do
           k <- elements $ fst <$> m
           v <- genFromNode vNode #! "value"
