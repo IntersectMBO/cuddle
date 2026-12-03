@@ -18,6 +18,7 @@ module Codec.CBOR.Cuddle.CDDL.Custom.Validator (
   runValidator,
   mapTrace,
   isValid,
+  isInvalid,
   compareEvidencedProgress,
   nestContainer,
   TraceOptions (..),
@@ -131,6 +132,8 @@ instance MonadCddl (ValidatorT b) where
   resolveExt = \case
     VValidator _ x -> pure $ Just x
     VRuleRef n -> lookupCddl n
+
+  getRoot = asks veRoot
 
 instance MonadFail (ValidatorT b) where
   fail msg = failWith $ CustomFailure $ T.pack msg
@@ -506,6 +509,9 @@ evidence x = Evidenced (traceValidity x) x
 isValid :: Evidenced t -> Bool
 isValid Evidenced {eValidity = SValid} = True
 isValid _ = False
+
+isInvalid :: Evidenced t -> Bool
+isInvalid = not . isValid
 
 compareEvidencedProgress :: IsValidationTrace t => Evidenced t -> Evidenced t -> Ordering
 compareEvidencedProgress (Evidenced SValid _) (Evidenced SValid _) = EQ
