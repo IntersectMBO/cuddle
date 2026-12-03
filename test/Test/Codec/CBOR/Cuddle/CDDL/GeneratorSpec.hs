@@ -4,13 +4,14 @@
 
 module Test.Codec.CBOR.Cuddle.CDDL.GeneratorSpec (spec) where
 
-import Codec.CBOR.Cuddle.CBOR.Gen (GenPhase, generateFromName)
-import Codec.CBOR.Cuddle.CDDL (Name)
+import Codec.CBOR.Cuddle.CBOR.Generator (GenPhase, generateFromName)
+import Codec.CBOR.Cuddle.CDDL (Name, mapCDDLDropExt)
 import Codec.CBOR.Cuddle.CDDL.CTree (CTreeRoot (..))
-import Codec.CBOR.Cuddle.CDDL.Custom.Generator (GenConfig (..), runCBORGen, twiddleAll)
-import Codec.CBOR.Cuddle.CDDL.Resolve (MonoReferenced, MonoSimplePhase, fullResolveCDDL)
+import Codec.CBOR.Cuddle.CDDL.Custom.Generator (GenConfig (..), runCBORGen)
+import Codec.CBOR.Cuddle.CDDL.Phase (MonoSimplePhase)
+import Codec.CBOR.Cuddle.CDDL.Resolve (MonoReferenced, fullResolveCDDL)
 import Codec.CBOR.Cuddle.Huddle (Huddle, toCDDL)
-import Codec.CBOR.Cuddle.IndexMappable (IndexMappable (..), mapCDDLDropExt)
+import Codec.CBOR.Cuddle.IndexMappable (IndexMappable (..))
 import Codec.CBOR.Pretty (prettyHexEnc)
 import Codec.CBOR.Read (deserialiseFromBytes)
 import Codec.CBOR.Term (Term (..), decodeTerm, encodeTerm)
@@ -18,7 +19,7 @@ import Codec.CBOR.Write (toStrictByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
-import Test.AntiGen (ZapResult (..), prettyZapResult, runAntiGen, zapAntiGenResult)
+import Test.AntiGen (prettyZapResult, runAntiGen, zapAntiGenResult, zapLastValue)
 import Test.Codec.CBOR.Cuddle.CDDL.Examples.Huddle (
   bytesExample,
   customGenExample,
@@ -40,13 +41,7 @@ import Test.QuickCheck (Gen, Property, Testable (..), classify, counterexample)
 import Text.Pretty.Simple (pShow)
 
 generateCDDL :: CTreeRoot GenPhase -> Gen Term
-generateCDDL cddl = runAntiGen . runCBORGen cfg $ generateFromName "root"
-  where
-    cfg =
-      GenConfig
-        { gcRoot = cddl
-        , gcTwiddle = twiddleAll
-        }
+generateCDDL cddl = runAntiGen . runCBORGen (GenConfig cddl) $ generateFromName "root"
 
 tryResolveHuddle :: HasCallStack => Huddle -> SpecM () (CTreeRoot MonoReferenced)
 tryResolveHuddle huddle = do
@@ -56,25 +51,23 @@ tryResolveHuddle huddle = do
 
 expectZapInvalidates :: CTreeRoot MonoReferenced -> Name -> Property
 expectZapInvalidates cddl name = property $ do
-  let
-    cfg =
-      GenConfig
-        { gcRoot = mapIndex cddl
-        , gcTwiddle = twiddleAll
-        }
-  res@ZapResult {zrValue} <- zapAntiGenResult 1 . runCBORGen cfg $ generateFromName name
-  let
-    bs = toStrictByteString $ encodeTerm zrValue
-    validationRes = validateCBOR_ bs name $ mapIndex cddl
-    failMsg =
-      unlines
-        [ case deserialiseFromBytes decodeTerm (LBS.fromStrict bs) of
-            Right (_, t) -> prettyHexEnc (encodeTerm t)
-            Left _ -> mempty
-        , mempty
-        , T.unpack $ prettyZapResult res
-        ]
-  pure . counterexample failMsg $ expectInvalid validationRes
+  let cfg = GenConfig $ mapIndex cddl
+  res <- zapAntiGenResult 1 . runCBORGen cfg $ generateFromName name
+  case zapLastValue res of
+    Nothing -> pure . counterexample "Failed to generate a valid value" $ property False
+    Just term -> do
+      let
+        bs = toStrictByteString $ encodeTerm term
+        validationRes = validateCBOR_ bs name $ mapIndex cddl
+        failMsg =
+          unlines
+            [ case deserialiseFromBytes decodeTerm (LBS.fromStrict bs) of
+                Right (_, t) -> prettyHexEnc (encodeTerm t)
+                Left _ -> mempty
+            , mempty
+            , T.unpack $ prettyZapResult res
+            ]
+      pure . counterexample failMsg $ expectInvalid validationRes
 
 zapInvalidatesHuddle :: String -> Huddle -> Spec
 zapInvalidatesHuddle n huddle = do
@@ -157,30 +150,28 @@ spec = do
 
   describe "Tagged bytes zapping" $ do
     taggedBytesCddl <- tryResolveHuddle taggedUintExample
-    let cfg =
-          GenConfig
-            { gcRoot = mapIndex taggedBytesCddl
-            , gcTwiddle = twiddleAll
-            }
+    let cfg = GenConfig $ mapIndex taggedBytesCddl
     prop "labels zapped result" $ do
-      ZapResult {zrValue} <-
-        zapAntiGenResult 1 . runCBORGen cfg $ generateFromName "root"
-      let
-        isBytes TBytes {} = True
-        isBytes TBytesI {} = True
-        isBytes _ = False
-        tagOmitted = case zrValue of
-          TTagged {} -> False
-          _ -> True
-        tagChanged = case zrValue of
-          TTagged t _ -> t /= 42
-          _ -> False
-        innerValueZapped = case zrValue of
-          TTagged 42 inner -> not (isBytes inner)
-          _ -> False
-      pure
-        . classify tagOmitted "tag omitted"
-        . classify tagChanged "tag changed"
-        . classify innerValueZapped "inner value zapped"
-        $ expectInvalid
-          (validateCBOR_ (toStrictByteString $ encodeTerm zrValue) "root" $ mapIndex taggedBytesCddl)
+      res <- zapAntiGenResult 1 . runCBORGen cfg $ generateFromName "root"
+      case zapLastValue res of
+        Nothing -> pure . counterexample "Failed to generate a valid value" $ property False
+        Just term -> do
+          let
+            isBytes TBytes {} = True
+            isBytes TBytesI {} = True
+            isBytes _ = False
+            tagOmitted = case term of
+              TTagged {} -> False
+              _ -> True
+            tagChanged = case term of
+              TTagged t _ -> t /= 42
+              _ -> False
+            innerValueZapped = case term of
+              TTagged 42 inner -> not (isBytes inner)
+              _ -> False
+          pure
+            . classify tagOmitted "tag omitted"
+            . classify tagChanged "tag changed"
+            . classify innerValueZapped "inner value zapped"
+            $ expectInvalid
+              (validateCBOR_ (toStrictByteString $ encodeTerm term) "root" $ mapIndex taggedBytesCddl)
