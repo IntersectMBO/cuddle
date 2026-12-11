@@ -104,6 +104,7 @@ instance MonadGen CBORGen where
 instance MonadAntiGen CBORGen where
   liftAntiGen = CBORGen . lift
   mapAntiGen f (CBORGen m) = CBORGen $ mapReaderT f m
+  branch (CBORGen l) (CBORGen r) = CBORGen $ branch l r
 
 runCBORGen :: GenConfig -> CBORGen a -> AntiGen a
 runCBORGen cfg (CBORGen m) =
