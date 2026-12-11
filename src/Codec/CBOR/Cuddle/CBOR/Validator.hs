@@ -19,7 +19,6 @@ import Codec.CBOR.Cuddle.CDDL.CTree
 import Codec.CBOR.Cuddle.CDDL.CtlOp
 import Codec.CBOR.Cuddle.CDDL.Custom.Core (
   MonadCddl (..),
-  RuleTerm (..),
   evalBool,
   evalBytes,
   evalDouble,
@@ -100,6 +99,13 @@ validateFromGRef ref term = do
     Nothing -> fail $ "Unbound generic reference: " <> show ref
     Just rule -> validateTerm term rule
 
+applyCustomValidator ::
+  (TermValidator -> TermValidator) ->
+  CTree ValidatorPhase ->
+  Term ->
+  Validator ()
+applyCustomValidator f x = f (`validateTerm` x)
+
 --------------------------------------------------------------------------------
 -- Terms
 
@@ -111,7 +117,7 @@ validateTerm ::
   Validator ()
 validateTerm term rule
   | CTreeE (VRuleRef n) <- rule = dereference n $ validateTerm term
-  | CTreeE (VValidator validator _) <- rule = validator $ SingleTerm term
+  | CTreeE (VValidator f x) <- rule = applyCustomValidator f x term
   | otherwise =
       case term of
         TInt i -> validateInteger (fromIntegral i) rule
@@ -164,7 +170,7 @@ validateInteger ::
 validateInteger i rule =
   case rule of
     CTreeE (VRuleRef n) -> dereference n $ validateInteger i
-    CTreeE (VValidator validator _) -> validator $ SingleTerm $ TInteger i
+    CTreeE (VValidator f x) -> f (`validateTerm` x) $ TInteger i
     -- echo "C24101" | xxd -r -p - example.cbor
     -- echo "foo = int" > a.cddl
     -- cddl a.cddl validate example.cbor
@@ -233,6 +239,7 @@ controlInteger ::
   CTree ValidatorPhase ->
   Validator ()
 controlInteger i op (CTreeE (VRuleRef n)) = dereferenceNoTrace n $ controlInteger i op
+controlInteger i op (CTreeE (VValidator _ x)) = controlInteger i op x
 controlInteger i op ctrl = case op of
   Size -> do
     sizes <- expectWellFormed <$> evalInterval evalInteger ctrl
@@ -277,7 +284,7 @@ validateHalf ::
   CTree ValidatorPhase ->
   Validator ()
 validateHalf f (CTreeE (VRuleRef n)) = dereference n $ validateHalf f
-validateHalf f (CTreeE (VValidator v _)) = v $ SingleTerm $ THalf f
+validateHalf f (CTreeE (VValidator v x)) = applyCustomValidator v x $ THalf f
 validateHalf f rule =
   case rule of
     -- a = any
@@ -327,7 +334,7 @@ validateFloat ::
   CTree ValidatorPhase ->
   Validator ()
 validateFloat f (CTreeE (VRuleRef n)) = dereference n $ validateFloat f
-validateFloat f (CTreeE (VValidator v _)) = v $ SingleTerm $ TFloat f
+validateFloat f (CTreeE (VValidator v x)) = applyCustomValidator v x $ TFloat f
 validateFloat f rule =
   case rule of
     -- a = any
@@ -377,7 +384,7 @@ validateDouble ::
   CTree ValidatorPhase ->
   Validator ()
 validateDouble f (CTreeE (VRuleRef n)) = dereference n $ validateDouble f
-validateDouble f (CTreeE (VValidator v _)) = v $ SingleTerm $ TDouble f
+validateDouble f (CTreeE (VValidator v x)) = applyCustomValidator v x $ TDouble f
 validateDouble f rule =
   case rule of
     -- a = any
@@ -424,7 +431,7 @@ validateBool ::
   CTree ValidatorPhase ->
   Validator ()
 validateBool b (CTreeE (VRuleRef n)) = dereference n $ validateBool b
-validateBool b (CTreeE (VValidator v _)) = v $ SingleTerm $ TBool b
+validateBool b (CTreeE (VValidator v x)) = applyCustomValidator v x $ TBool b
 validateBool b rule =
   case rule of
     -- a = any
@@ -468,7 +475,7 @@ validateSimple ::
   CTree ValidatorPhase ->
   Validator ()
 validateSimple i (CTreeE (VRuleRef n)) = dereference n $ validateSimple i
-validateSimple i (CTreeE (VValidator v _)) = v $ SingleTerm $ TSimple i
+validateSimple i (CTreeE (VValidator v x)) = applyCustomValidator v x $ TSimple i
 validateSimple 23 rule =
   case rule of
     -- a = any
@@ -487,7 +494,7 @@ validateSimple n _ = error $ "Found simple different to 23! please report this s
 validateNull ::
   CTree ValidatorPhase -> Validator ()
 validateNull (CTreeE (VRuleRef n)) = dereference n validateNull
-validateNull (CTreeE (VValidator v _)) = v $ SingleTerm TNull
+validateNull (CTreeE (VValidator v x)) = applyCustomValidator v x TNull
 validateNull rule =
   case rule of
     -- a = any
@@ -507,7 +514,7 @@ validateBytes ::
   CTree ValidatorPhase ->
   Validator ()
 validateBytes bs (CTreeE (VRuleRef n)) = dereference n $ validateBytes bs
-validateBytes bs (CTreeE (VValidator v _)) = v $ SingleTerm $ TBytes bs
+validateBytes bs (CTreeE (VValidator v x)) = applyCustomValidator v x $ TBytes bs
 validateBytes bs rule =
   case rule of
     -- a = any
@@ -532,6 +539,7 @@ controlBytes ::
   CTree ValidatorPhase ->
   Validator ()
 controlBytes bs op (CTreeE (VRuleRef n)) = dereferenceNoTrace n $ controlBytes bs op
+controlBytes bs op (CTreeE (VValidator _ x)) = controlBytes bs op x
 controlBytes bs op ctrl = case op of
   Size -> do
     sizes <- expectWellFormed <$> evalInterval evalInteger ctrl
@@ -577,7 +585,7 @@ validateText ::
   CTree ValidatorPhase ->
   Validator ()
 validateText txt (CTreeE (VRuleRef n)) = dereference n $ validateText txt
-validateText txt (CTreeE (VValidator v _)) = v $ SingleTerm $ TString txt
+validateText txt (CTreeE (VValidator v x)) = applyCustomValidator v x $ TString txt
 validateText txt rule =
   case rule of
     -- a = any
@@ -602,6 +610,7 @@ controlText ::
   CTree ValidatorPhase ->
   Validator ()
 controlText bs op (CTreeE (VRuleRef n)) = dereferenceNoTrace n $ controlText bs op
+controlText bs op (CTreeE (VValidator _ x)) = controlText bs op x
 controlText bs op ctrl = case op of
   Size -> do
     sizes <- expectWellFormed <$> evalInterval evalInteger ctrl
@@ -625,7 +634,7 @@ validateTagged ::
   CTree ValidatorPhase ->
   Validator ()
 validateTagged tag term (CTreeE (VRuleRef n)) = dereference n $ validateTagged tag term
-validateTagged tag term (CTreeE (VValidator v _)) = v $ SingleTerm $ TTagged tag term
+validateTagged tag term (CTreeE (VValidator v x)) = applyCustomValidator v x $ TTagged tag term
 validateTagged tag term rule =
   case rule of
     Postlude PTAny -> accept rule
@@ -672,8 +681,8 @@ validateListBlock terms rules = do
     matchSingle r [] = failWith $ ArrayLeftoverRule $ mapIndex r
     matchSingle r (t : ts) = case r of
       CTreeE (VRuleRef _) -> followRefs id r
-      CTreeE (VValidator v _) -> do
-        element $ v $ SingleTerm t
+      CTreeE (VValidator v x) -> do
+        element $ applyCustomValidator v x t
         pure ts
       KV _ v _ -> matchSingle v (t : ts)
       Group rs -> matchSeq rs (t : ts)
@@ -726,7 +735,7 @@ validateList ::
   CTree ValidatorPhase ->
   Validator ()
 validateList terms (CTreeE (VRuleRef n)) = dereference n $ validateList terms
-validateList terms (CTreeE (VValidator v _)) = v $ SingleTerm $ TList terms
+validateList terms (CTreeE (VValidator v x)) = applyCustomValidator v x $ TList terms
 validateList terms rule =
   case rule of
     Postlude PTAny -> accept rule
@@ -820,7 +829,7 @@ validateMap ::
   CTree ValidatorPhase ->
   Validator ()
 validateMap terms (CTreeE (VRuleRef n)) = dereference n $ validateMap terms
-validateMap terms (CTreeE (VValidator v _)) = v $ SingleTerm $ TMap terms
+validateMap terms (CTreeE (VValidator v x)) = applyCustomValidator v x $ TMap terms
 validateMap terms rule =
   case rule of
     Postlude PTAny -> accept rule
@@ -846,6 +855,7 @@ getIndicesOfChoice :: NE.NonEmpty (CTree ValidatorPhase) -> Validator [Word64]
 getIndicesOfChoice x = mconcat <$> traverse go (toList x)
   where
     go = \case
+      CTreeE (VValidator _ inner) -> go inner
       Literal (Value (VUInt v) _) -> pure [fromIntegral v]
       KV _ v _ ->
         case v of
@@ -868,6 +878,8 @@ getIndicesOfRange (CTreeE (VRuleRef n)) tt incl =
   dereferenceNoTrace n $ \ff -> getIndicesOfRange ff tt incl
 getIndicesOfRange ff (CTreeE (VRuleRef n)) incl =
   dereferenceNoTrace n $ \tt -> getIndicesOfRange ff tt incl
+getIndicesOfRange (CTreeE (VValidator _ ff)) tt incl = getIndicesOfRange ff tt incl
+getIndicesOfRange ff (CTreeE (VValidator _ tt)) incl = getIndicesOfRange ff tt incl
 getIndicesOfRange ff tt incl =
   case (ff, tt) of
     (Literal (Value (VUInt ff') _), Literal (Value (VUInt tt') _)) ->
@@ -880,6 +892,7 @@ getIndicesOfRange ff tt incl =
 
 getIndicesOfEnum :: CTree ValidatorPhase -> Validator [Word64]
 getIndicesOfEnum (CTreeE (VRuleRef n)) = dereferenceNoTrace n getIndicesOfEnum
+getIndicesOfEnum (CTreeE (VValidator _ x)) = getIndicesOfEnum x
 getIndicesOfEnum g =
   case g of
     Group g' -> getIndicesOfChoice (fromJust $ NE.nonEmpty g')
