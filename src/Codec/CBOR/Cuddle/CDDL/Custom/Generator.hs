@@ -102,6 +102,8 @@ instance MonadCddl CBORGen where
     GenGenerator _ x -> pure $ Just x
     GenRef n -> lookupCddl n
 
+  getRoot = asks $ gcRoot . geConfig
+
 withAntiGen :: (AntiGen a -> AntiGen b) -> CBORGen a -> CBORGen b
 withAntiGen f (CBORGen m) = CBORGen $ mapReaderT f m
 
