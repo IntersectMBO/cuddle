@@ -51,11 +51,6 @@ import Codec.CBOR.Cuddle.CDDL.Custom.Generator (
   GenConfig (..),
   GenEnv (..),
   GenPhase,
-  TwiddleConfig (..),
-  TwiddlePolicy (..),
-  isDefiniteAllowed,
-  isIndefiniteAllowed,
-  withTwiddle,
  )
 import Codec.CBOR.Cuddle.CDDL.Custom.Validator (
   CustomValidatorResult (..),
@@ -166,23 +161,25 @@ genHalf = do
     then genHalf
     else pure $ fromHalf half
 
-genTwiddled :: (TwiddleConfig -> TwiddlePolicy) -> (a -> Term) -> (a -> Term) -> a -> CBORGen Term
-genTwiddled getPolicy definite indefinite term = do
-  policy <- asks $ getPolicy . gcTwiddle . geConfig
-  elements $
-    [definite term | isDefiniteAllowed policy] <> [indefinite term | isIndefiniteAllowed policy]
+genTwiddled ::
+  (a -> Term) ->
+  (a -> Term) ->
+  a ->
+  CBORGen Term
+genTwiddled definite indefinite term = do
+  elements [definite term, indefinite term]
 
 twiddleArray :: [Term] -> CBORGen Term
-twiddleArray = genTwiddled tcArrays TList TListI
+twiddleArray = genTwiddled TList TListI
 
 twiddleMap :: [(Term, Term)] -> CBORGen Term
-twiddleMap = genTwiddled tcMaps TMap TMapI
+twiddleMap = genTwiddled TMap TMapI
 
 twiddleText :: Text -> CBORGen Term
-twiddleText = genTwiddled tcText TString (TStringI . TL.fromStrict)
+twiddleText = genTwiddled TString (TStringI . TL.fromStrict)
 
 twiddleBytes :: ByteString -> CBORGen Term
-twiddleBytes = genTwiddled tcBytes TBytes (TBytesI . LBS.fromStrict)
+twiddleBytes = genTwiddled TBytes (TBytesI . LBS.fromStrict)
 
 genTerm :: CBORGen Term
 genTerm =
@@ -617,15 +614,18 @@ genTag t node = do
     then genForCTree node
     else do
       tag <- faultyNum t
-      enc <- case tag of
+      innerTerm <- case tag of
+        -- TODO remove this case once we switch away from cborg's Term
         n
-          | n == 2 || n == 3 ->
-              -- TODO remove this once `cborg` can decode indefinite bytes in bignums
-              withTwiddle (\c -> c {tcBytes = DefiniteOnly}) $ genForCTree node
+          | n == 2 || n == 3 -> do
+              res <- genForCTree node
+              pure $ case res of
+                SingleTerm (TBytesI bs) -> SingleTerm $ TBytes $ LBS.toStrict bs
+                _ -> res
         _ -> genForCTree node
-      case enc of
-        SingleTerm x -> pure $ SingleTerm $ TTagged tag x
-        _ -> error "Tag controller does not correspond to a single term"
+      case innerTerm of
+        SingleTerm term -> pure . SingleTerm $ TTagged tag term
+        _ -> error "Expected a single term"
 
 genForNode :: HasCallStack => Name -> CBORGen RuleTerm
 genForNode = genForCTree <=< resolveRef
