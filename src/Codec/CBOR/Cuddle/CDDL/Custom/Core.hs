@@ -16,7 +16,7 @@ module Codec.CBOR.Cuddle.CDDL.Custom.Core (
 ) where
 
 import Codec.CBOR.Cuddle.CDDL (GRef, Name, RangeBound (..), Value (..), ValueVariant (..))
-import Codec.CBOR.Cuddle.CDDL.CTree (CTree (..), XXCTree)
+import Codec.CBOR.Cuddle.CDDL.CTree (CTree (..), CTreeRoot, XXCTree)
 import Codec.CBOR.Cuddle.Interval (Interval (..), IntervalBound (..), greaterThanOrEqual, (...))
 import Codec.CBOR.Cuddle.Interval qualified as Interval
 import Codec.CBOR.Term (Term)
@@ -37,6 +37,8 @@ class Monad m => MonadCddl m where
   lookupGRef :: GRef -> m (Maybe (CTree (Phase m)))
 
   resolveExt :: XXCTree (Phase m) -> m (Maybe (CTree (Phase m)))
+
+  getRoot :: m (CTreeRoot (Phase m))
 
 data RuleTerm
   = SingleTerm Term
