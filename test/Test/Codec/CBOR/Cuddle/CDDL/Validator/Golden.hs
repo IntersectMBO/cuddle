@@ -7,7 +7,7 @@ import Codec.CBOR.Cuddle.CDDL (Name, mapCDDLDropExt)
 import Codec.CBOR.Cuddle.CDDL.Custom.Validator (
   defaultTraceOptions,
   foldEvidenced,
-  prettyValidationTrace,
+  prettyStepTrace,
  )
 import Codec.CBOR.Cuddle.CDDL.Resolve (fullResolveCDDL)
 import Codec.CBOR.Cuddle.Huddle (Huddle, toCDDL)
@@ -114,7 +114,7 @@ validatorPrettyGolden testName huddle n term =
     str =
       Ansi.renderStrict
         . layoutPretty defaultLayoutOptions
-        . foldEvidenced (prettyValidationTrace defaultTraceOptions)
+        . foldEvidenced (prettyStepTrace defaultTraceOptions)
         . validateCBOR_ bs n
         $ mapIndex treeRoot
 
