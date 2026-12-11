@@ -1,5 +1,42 @@
 # Changelog for `cuddle`
 
+## 1.10.0.0
+
+* Rename `Codec.CBOR.Cuddle.CBOR.Gen` to `Codec.CBOR.Cuddle.CBOR.Generator`
+* Merge `Codec.CBOR.Cuddle.CBOR.Validator.Trace` into `Codec.CBOR.Cuddle.CDDL.Custom.Validator`
+* Replace `Codec.CBOR.Cuddle.CDDL.CTreePhase` with `Codec.CBOR.Cuddle.CDDL.Phase`
+* Move `HuddleStage`, `MonoSimplePhase` and `showSimple` to `Codec.CBOR.Cuddle.CDDL.Phase`
+* Move `CommentRender` from `Codec.CBOR.Cuddle.Pretty` to `Codec.CBOR.Cuddle.Comments`
+* Move `mapCDDLDropExt` from `Codec.CBOR.Cuddle.IndexMappable` to `Codec.CBOR.Cuddle.CDDL`
+* Add `Codec.CBOR.Cuddle.Interval`
+* Add `TermGenerator` and `GenConstraint` so that custom generators can handle control operators
+* Add `simpleGen`, `deferGen`, `bindGen`, `constrain` and `showConstraint`
+* Change `generatorL` and `validatorL` to hold a function that modifies the default generator or validator
+* Add `withGenerator`, `withOverrideGenerator`, `withOverrideCBORGen` and `withOverrideValidator`
+* Change `TermValidator` to take a `Term` instead of a `RuleTerm`
+* Remove `TwiddleConfig`, `TwiddlePolicy`, `gcTwiddle`, `twiddleUniform`, `twiddleAll`, `twiddleNothing`, `withTwiddle`, `disableTwiddle`, `isDefiniteAllowed` and `isIndefiniteAllowed`
+* Change `GenConfig` to a newtype holding only the CDDL root
+* Deprecate the `--no-twiddle` flag of `cuddle gen`
+* Add `genTerm`, `genBytes`, `genText`, `genInteger`, `genNBytes` and `genNBytesText`
+* Add `antiFromInterval`, `antiRangeInInterval` and `antiRangeInSubinterval`
+* Add `validateAgainstRule` and `validateAgainstRuleM`
+* Replace `Validator` with the block-indexed `ValidatorT`; `Validator` is now `ValidatorT TermBlock`
+* Add `StepTrace` and index `ValidationTrace` by `Block`
+* Replace `ListValidationTrace` and `MapValidationTrace` with `ValidationTrace ListBlock` and `ValidationTrace MapBlock`
+* Remove `IsValidationTrace`, `traceValidity`, `CustomValidatorResult` and `validateAgainst`
+* Change `validateCBOR` to return `Evidenced (StepTrace TermBlock)`
+* Change `runValidator` to take a `ValidateEnv` and return `Evidenced (StepTrace b)`
+* Add `accept`, `reject`, `failWith`, `controlVerdict`, `runBlock`, `element`, `entry`, `withArray`, `withMap`, `withTag`, `withChoice`, `withRef`, `withCborControl` and `withCborseqControl`
+* Add `fromEither`, `isInvalid`, `prettyStepTrace` and `nestContainer`
+* Export `validateTerm`, `validateAssocMap` and `validateNoDuplicates`
+* Add `getRoot` and `resolveExt` to `MonadCddl`
+* Add `evalBool`, `evalDouble`, `evalInteger`, `evalText`, `evalBytes`, `evalArray`, `evalInterval` and `fitsInBytes`
+* Add `LengthEncoding`
+* Add `bytesToUnsigned` and `unsignedToBytes`
+* Add `prettyCommentNoBreak` and `prettyCommentNoBreakWS`
+* Validate arrays with RFC 8610 PEG semantics: occurrence indicators match greedily without backtracking
+* Support ranges in `.size` on integers
+
 ## 1.9.0.0
 
 * Export `twiddleArray`, `twiddleMap`, `twiddleText` and `twiddleBytes`
