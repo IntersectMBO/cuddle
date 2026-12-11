@@ -35,7 +35,6 @@ import Codec.CBOR.Cuddle.CBOR.Generator (generateFromGRef)
 import Codec.CBOR.Cuddle.CBOR.Validator (validateFromGRef)
 import Codec.CBOR.Cuddle.CDDL (Name)
 import Codec.CBOR.Cuddle.CDDL.Custom.Core (RuleTerm (..))
-import Codec.CBOR.Cuddle.CDDL.Custom.Validator (ValidationTrace (..))
 import Codec.CBOR.Cuddle.Huddle (
   CanQuantify (..),
   Huddle,
@@ -352,6 +351,6 @@ tagRangeExample =
 
         validator x = \case
           SingleTerm (C.TTagged t inner)
-            | t >= 1280 && t <= 1400 -> CustomSuccess <$ validateFromGRef x inner
+            | t >= 1280 && t <= 1400 -> validateFromGRef x inner
             | otherwise -> fail $ "Tag out of range 1280..1400: " <> show t
           wt -> fail $ "Expected a tagged term, got: " <> show wt
