@@ -12,24 +12,24 @@ module Test.Codec.CBOR.Cuddle.CDDL.Validator (
 ) where
 
 import Codec.CBOR.Cuddle.CBOR.Canonical (toCanonical)
-import Codec.CBOR.Cuddle.CBOR.Gen (generateFromName)
+import Codec.CBOR.Cuddle.CBOR.Generator (generateFromName)
 import Codec.CBOR.Cuddle.CBOR.Validator (
   ValidatorPhase,
   validateCBOR,
  )
-import Codec.CBOR.Cuddle.CBOR.Validator.Trace (
-  Evidenced (..),
-  SValidity (..),
-  ValidationTrace,
-  defaultTraceOptions,
-  prettyValidationTrace,
- )
-import Codec.CBOR.Cuddle.CDDL (Name (..))
+import Codec.CBOR.Cuddle.CDDL (Name (..), mapCDDLDropExt)
 import Codec.CBOR.Cuddle.CDDL.CTree (CTreeRoot (..))
 import Codec.CBOR.Cuddle.CDDL.CTree qualified as CTree
 import Codec.CBOR.Cuddle.CDDL.Custom.Core (RuleTerm (..))
 import Codec.CBOR.Cuddle.CDDL.Custom.Generator (GenConfig (..), runCBORGen)
-import Codec.CBOR.Cuddle.CDDL.Custom.Validator (TermValidator)
+import Codec.CBOR.Cuddle.CDDL.Custom.Validator (
+  Evidenced (..),
+  SValidity (..),
+  TermValidator,
+  ValidationTrace (..),
+  defaultTraceOptions,
+  prettyValidationTrace,
+ )
 import Codec.CBOR.Cuddle.CDDL.Postlude (appendPostlude)
 import Codec.CBOR.Cuddle.CDDL.Resolve (MonoReferenced, fullResolveCDDL)
 import Codec.CBOR.Cuddle.Huddle (
@@ -49,7 +49,7 @@ import Codec.CBOR.Cuddle.Huddle (
   (=:~),
  )
 import Codec.CBOR.Cuddle.Huddle qualified as H
-import Codec.CBOR.Cuddle.IndexMappable (mapCDDLDropExt, mapIndex)
+import Codec.CBOR.Cuddle.IndexMappable (mapIndex)
 import Codec.CBOR.Cuddle.Parser (pCDDL)
 import Codec.CBOR.Pretty (prettyHexEnc)
 import Codec.CBOR.Term (Term (..), encodeTerm)
@@ -298,13 +298,13 @@ expectInvalid (Evidenced SValid t) =
 expectInvalid _ = pure ()
 
 stringValidator :: TermValidator
-stringValidator (SingleTerm (TString _)) = pure ()
-stringValidator (SingleTerm (TStringI _)) = pure ()
+stringValidator (SingleTerm (TString _)) = pure CustomSuccess
+stringValidator (SingleTerm (TStringI _)) = pure CustomSuccess
 stringValidator t = fail $ "Expected a string, got\n" <> show t
 
 bytesValidator :: TermValidator
-bytesValidator (SingleTerm (TBytes _)) = pure ()
-bytesValidator (SingleTerm (TBytesI _)) = pure ()
+bytesValidator (SingleTerm (TBytes _)) = pure CustomSuccess
+bytesValidator (SingleTerm (TBytesI _)) = pure CustomSuccess
 bytesValidator t = fail $ "Expected bytes, got\n" <> show t
 
 spec :: Spec

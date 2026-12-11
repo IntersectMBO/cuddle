@@ -16,6 +16,15 @@
 * Add `evalDouble`, `evalInteger`, `evalArray`, `evalInterval` and `fitsInBytes`
 * Add `bytesToUnsigned` and `unsignedToBytes`
 * Support ranges in `.size` on integers in the generator
+* Rename `Codec.CBOR.Cuddle.CBOR.Gen` to `Codec.CBOR.Cuddle.CBOR.Generator`
+* Merge `Codec.CBOR.Cuddle.CBOR.Validator.Trace` into `Codec.CBOR.Cuddle.CDDL.Custom.Validator`
+* Replace `Codec.CBOR.Cuddle.CDDL.CTreePhase` with `Codec.CBOR.Cuddle.CDDL.Phase`
+* Move `HuddleStage`, `MonoSimplePhase` and `showSimple` to `Codec.CBOR.Cuddle.CDDL.Phase`
+* Move `CommentRender` from `Codec.CBOR.Cuddle.Pretty` to `Codec.CBOR.Cuddle.Comments`
+* Move `mapCDDLDropExt` from `Codec.CBOR.Cuddle.IndexMappable` to `Codec.CBOR.Cuddle.CDDL`
+* Remove `IsValidationTrace`, `traceValidity` and `CustomValidatorResult`
+* Export `validateTerm` and `nestContainer`
+* Add `prettyCommentNoBreak` and `prettyCommentNoBreakWS`
 
 ## 1.9.0.0
 
