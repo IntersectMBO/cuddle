@@ -31,6 +31,10 @@ module Codec.CBOR.Cuddle.CBOR.Generator (
   genText,
   genInteger,
   genTerm,
+
+  -- * Validation
+  validateAgainstRule,
+  validateAgainstRuleM,
 ) where
 
 #if MIN_VERSION_random(1,3,0)
@@ -80,9 +84,13 @@ import Codec.CBOR.Cuddle.CDDL.Custom.Generator (
  )
 import Codec.CBOR.Cuddle.CDDL.Custom.Generator qualified as Gen
 import Codec.CBOR.Cuddle.CDDL.Custom.Validator (
+  Block (..),
   Evidenced (..),
-  SValidity (..),
+  StepTrace,
+  ValidateEnv (..),
   ValidatorPhase,
+  isInvalid,
+  runValidator,
  )
 import Codec.CBOR.Cuddle.CDDL.Phase (showSimple)
 import Codec.CBOR.Cuddle.CDDL.Resolve (XXCTree (..))
@@ -495,11 +503,15 @@ genForCTree node = case node of
   CTree.CTreeE (GenGenerator gen n) -> gen $ genForCTree n
   CTree.CTreeE (GenValidator _ x) -> genForCTree x
 
-isInvalidAgainstNode :: CTreeRoot GenPhase -> Term -> CTree GenPhase -> Bool
-isInvalidAgainstNode cTreeRoot term node =
-  case validateTerm (mapIndex cTreeRoot) term $ mapIndex node of
-    Evidenced SValid _ -> False
-    Evidenced SInvalid _ -> True
+validateAgainstRule ::
+  CTreeRoot GenPhase -> Term -> CTree GenPhase -> Evidenced (StepTrace TermBlock)
+validateAgainstRule cTreeRoot term node =
+  runValidator (validateTerm term (mapIndex node)) $ ValidateEnv (mapIndex cTreeRoot) mempty
+
+validateAgainstRuleM :: Term -> CTree GenPhase -> CBORGen (Evidenced (StepTrace TermBlock))
+validateAgainstRuleM term rule = do
+  cTreeRoot <- getRoot
+  pure $ validateAgainstRule cTreeRoot term rule
 
 -- | Generate a map from a list of nodes
 genMap ::
@@ -604,7 +616,7 @@ genMap nodes = simpleGen $ do
         pure items ||! do
           let
             keyIsInvalidAgainstNode term = \case
-              KV kNode _ _ -> isInvalidAgainstNode cTreeRoot term kNode
+              KV kNode _ _ -> isInvalid $ validateAgainstRule cTreeRoot term kNode
               Occur x _ -> keyIsInvalidAgainstNode term x
               node -> error $ "Unexpected node: " <> showSimple node
           junkKV <-
@@ -638,7 +650,7 @@ genArray nodes = simpleGen generator
                   let
                     (lInit, lTail) = splitAt idx ts
                   twiddleArray $ lInit <> [junkElem] <> lTail
-              genCorruptedList `suchThat` \l -> isInvalidAgainstNode cTreeRoot l (Array nodes)
+              genCorruptedList `suchThat` \l -> isInvalid $ validateAgainstRule cTreeRoot l (Array nodes)
         Nothing -> error "Something weird happened which shouldn't be possible"
 
 -- | Generate a key-value pair
