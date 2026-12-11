@@ -19,8 +19,6 @@ import Codec.CBOR.Cuddle.CDDL.CTree (CTreeRoot)
 import Codec.CBOR.Cuddle.CDDL.Custom.Generator (
   GenConfig (..),
   runCBORGen,
-  twiddleAll,
-  twiddleNothing,
  )
 import Codec.CBOR.Cuddle.CDDL.Postlude (appendPostlude)
 import Codec.CBOR.Cuddle.CDDL.Resolve (
@@ -34,7 +32,7 @@ import Codec.CBOR.Pretty (prettyHexEnc)
 import Codec.CBOR.Read (deserialiseFromBytes)
 import Codec.CBOR.Term (Term, decodeTerm, encodeTerm)
 import Codec.CBOR.Write (toStrictByteString)
-import Control.Monad (unless)
+import Control.Monad (unless, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as Base16
@@ -122,7 +120,7 @@ data GenOpts = GenOpts
   , goSeed :: Maybe Int
   , goSize :: Int
   , goNegative :: Bool
-  , goTwiddle :: Bool
+  , goNoTwiddle :: Bool
   , itemName :: T.Text
   }
 
@@ -166,12 +164,10 @@ pGenOpts =
           <> short 'n'
           <> help "Generate a negative (zapped) example"
       )
-    <*> ( not
-            <$> switch
-              ( long "no-twiddle"
-                  <> help "Do not generate indefinite encodings"
-              )
-        )
+    <*> switch
+      ( long "no-twiddle"
+          <> help "Deprecated: has no effect and will be removed in a future version"
+      )
     <*> argument
       str
       (metavar "RULE" <> help "Name of the CDDL rule to generate a CBOR term for")
@@ -388,6 +384,8 @@ run = \case
       Left err -> putStrLnErr (show err) >> exitFailure
       Right _ -> exitSuccess
   GenerateCBOR GenOpts {..} cddlFile -> do
+    when goNoTwiddle . putStrLnErr $
+      "Warning: --no-twiddle has no effect and will be removed in a future version"
     res <- tryParseFromFile cddlFile
     let
       cddl
@@ -404,10 +402,7 @@ run = \case
             | goNegative = 1
             | otherwise = 0
           cfg =
-            GenConfig
-              { gcRoot = mapIndex mt
-              , gcTwiddle = if goTwiddle then twiddleAll else twiddleNothing
-              }
+            GenConfig $ mapIndex mt
           term = runGen seed goSize . zapAntiGen zapN . runCBORGen cfg $ generateFromName (Name itemName)
           formatted = formatTerm term outputFormat
         case outputTo of

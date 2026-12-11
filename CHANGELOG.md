@@ -1,5 +1,22 @@
 # Changelog for `cuddle`
 
+## 1.10.0.0
+
+* Add `Codec.CBOR.Cuddle.Interval`
+* Add `TermGenerator` and `GenConstraint` so that custom generators can handle control operators
+* Add `simpleGen`, `deferGen`, `bindGen`, `constrain` and `showConstraint`
+* Change `generatorL` to hold a function that modifies the default generator
+* Add `withGenerator`, `withOverrideGenerator` and `withOverrideCBORGen`
+* Remove `TwiddleConfig`, `TwiddlePolicy`, `gcTwiddle`, `twiddleUniform`, `twiddleAll`, `twiddleNothing`, `withTwiddle`, `disableTwiddle`, `isDefiniteAllowed` and `isIndefiniteAllowed`
+* Change `GenConfig` to a newtype holding only the CDDL root
+* Deprecate the `--no-twiddle` flag of `cuddle gen`
+* Add `genTerm`, `genBytes`, `genText`, `genInteger`, `genNBytes` and `genNBytesText`
+* Add `antiFromInterval`, `antiRangeInInterval` and `antiRangeInSubinterval`
+* Add `resolveExt` to `MonadCddl`
+* Add `evalDouble`, `evalInteger`, `evalArray`, `evalInterval` and `fitsInBytes`
+* Add `bytesToUnsigned` and `unsignedToBytes`
+* Support ranges in `.size` on integers in the generator
+
 ## 1.9.0.0
 
 * Export `twiddleArray`, `twiddleMap`, `twiddleText` and `twiddleBytes`
