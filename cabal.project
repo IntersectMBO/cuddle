@@ -12,7 +12,7 @@ program-options
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/antigen.git
-  tag: 41a8466b6dad622fe4ca09940847bd30a689546a
+  tag: f99dc5c1d4ab066c871311c065a5cb821b4a1488
 
 -- cabal-allow-newer
 if impl (ghc >= 9.14)

@@ -31,11 +31,7 @@ import Codec.CBOR.Cuddle.CDDL.Custom.Validator (
   prettyStepTrace,
  )
 import Codec.CBOR.Cuddle.CDDL.Postlude (appendPostlude)
-import Codec.CBOR.Cuddle.CDDL.Resolve (
-  MonoReferenced,
-  XXCTree (MGenerator, MValidator),
-  fullResolveCDDL,
- )
+import Codec.CBOR.Cuddle.CDDL.Resolve (MonoReferenced, fullResolveCDDL)
 import Codec.CBOR.Cuddle.Huddle (
   CanQuantify (..),
   GroupDef,
