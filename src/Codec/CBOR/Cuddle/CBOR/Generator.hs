@@ -107,7 +107,7 @@ import Codec.CBOR.Cuddle.Interval qualified as Interval
 import Codec.CBOR.Term (Term (..))
 import Codec.CBOR.Term qualified as CBOR
 import Codec.CBOR.Write qualified as CBOR
-import Control.Monad (forM, zipWithM)
+import Control.Monad (forM, when, zipWithM)
 import Control.Monad.Reader (asks)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
@@ -127,6 +127,7 @@ import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Builder (toLazyText)
 import Data.Text.Lazy.Builder qualified as LB
 import Data.Word (Word64, Word8)
+import Extra (allM)
 import GHC.Float (double2Float)
 import GHC.Stack (HasCallStack)
 import Numeric.Half (fromHalf, toHalf)
@@ -489,7 +490,14 @@ genForCTree node = case node of
   CTree.Array nodes -> genArray nodes
   CTree.Choice (NE.toList -> nodes) -> simpleGen $ do
     ix <- choose (0, length nodes - 1)
-    tgGenerator . genForCTree $ nodes !! ix
+    (zapped, rTerm) <- sense $ tgGenerator . genForCTree $ nodes !! ix
+    let
+      term = case rTerm of
+        SingleTerm t -> t
+        _ -> error "Choice only supports single terms at the moment"
+      isInvalidAgainstNode = fmap isInvalid . validateAgainstRuleM term
+    when zapped $ guardBranch =<< allM isInvalidAgainstNode nodes
+    pure rTerm
   CTree.Group nodes -> simpleGen $ GroupTerm <$> traverse (tgGenerator . genForCTree) nodes
   CTree.KV key value _cut -> genKV key value
   CTree.Occur item occurs ->
