@@ -25,6 +25,24 @@
 * Remove `IsValidationTrace`, `traceValidity` and `CustomValidatorResult`
 * Export `validateTerm` and `nestContainer`
 * Add `prettyCommentNoBreak` and `prettyCommentNoBreakWS`
+* Change `validatorL` to hold a function that modifies the default validator
+* Add `withOverrideValidator`
+* Change `TermValidator` to take a `Term` instead of a `RuleTerm`
+* Add `validateAgainstRule` and `validateAgainstRuleM`
+* Replace `Validator` with the block-indexed `ValidatorT`; `Validator` is now `ValidatorT TermBlock`
+* Add `StepTrace` and index `ValidationTrace` by `Block`
+* Replace `ListValidationTrace` and `MapValidationTrace` with `ValidationTrace ListBlock` and `ValidationTrace MapBlock`
+* Remove `validateAgainst`
+* Change `validateCBOR` to return `Evidenced (StepTrace TermBlock)`
+* Change `runValidator` to take a `ValidateEnv` and return `Evidenced (StepTrace b)`
+* Add `accept`, `reject`, `failWith`, `controlVerdict`, `runBlock`, `element`, `entry`, `withArray`, `withMap`, `withTag`, `withChoice`, `withRef`, `withCborControl` and `withCborseqControl`
+* Add `fromEither`, `isInvalid` and `prettyStepTrace`
+* Export `validateAssocMap` and `validateNoDuplicates`
+* Add `getRoot` to `MonadCddl`
+* Add `evalBool`, `evalText` and `evalBytes`
+* Add `LengthEncoding`
+* Validate arrays with RFC 8610 PEG semantics: occurrence indicators match greedily without backtracking
+* Support ranges in `.size` on integers in the validator
 
 ## 1.9.0.0
 

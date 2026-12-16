@@ -4,19 +4,25 @@
 module Codec.CBOR.Cuddle.CDDL.Custom.Core (
   MonadCddl (..),
   RuleTerm (..),
+  LengthEncoding (..),
+  evalBool,
   evalInteger,
   evalDouble,
   evalArray,
   evalInterval,
+  evalBytes,
+  evalText,
   fitsInBytes,
 ) where
 
 import Codec.CBOR.Cuddle.CDDL (GRef, Name, RangeBound (..), Value (..), ValueVariant (..))
-import Codec.CBOR.Cuddle.CDDL.CTree (CTree (..), XXCTree)
+import Codec.CBOR.Cuddle.CDDL.CTree (CTree (..), CTreeRoot, XXCTree)
 import Codec.CBOR.Cuddle.Interval (Interval (..), IntervalBound (..), greaterThanOrEqual, (...))
 import Codec.CBOR.Cuddle.Interval qualified as Interval
 import Codec.CBOR.Term (Term)
+import Data.ByteString (ByteString)
 import Data.Kind (Type)
+import Data.Text (Text)
 import GHC.Float (float2Double)
 
 class Monad m => MonadCddl m where
@@ -32,11 +38,17 @@ class Monad m => MonadCddl m where
 
   resolveExt :: XXCTree (Phase m) -> m (Maybe (CTree (Phase m)))
 
+  getRoot :: m (CTreeRoot (Phase m))
+
 data RuleTerm
   = SingleTerm Term
   | PairTerm Term Term
   | GroupTerm [RuleTerm]
   deriving (Eq, Ord, Show)
+
+data LengthEncoding
+  = DefiniteLength
+  | IndefiniteLength
 
 evalExt ::
   MonadCddl m =>
@@ -48,6 +60,12 @@ evalExt ext f = do
   case res of
     Just x -> f x
     Nothing -> pure Nothing
+
+evalBool :: MonadCddl m => CTree (Phase m) -> m (Maybe Bool)
+evalBool = \case
+  Literal (Value (VBool b) _) -> pure $ Just b
+  CTreeE ext -> evalExt ext evalBool
+  _ -> pure Nothing
 
 evalDouble :: MonadCddl m => CTree (Phase m) -> m (Maybe Double)
 evalDouble = \case
@@ -75,6 +93,24 @@ evalArray ::
 evalArray f = \case
   Array es -> sequence <$> traverse f es
   CTreeE ext -> evalExt ext $ evalArray f
+  _ -> pure Nothing
+
+evalBytes ::
+  MonadCddl m =>
+  CTree (Phase m) ->
+  m (Maybe ByteString)
+evalBytes = \case
+  Literal (Value (VBytes bs) _) -> pure $ Just bs
+  CTreeE ext -> evalExt ext evalBytes
+  _ -> pure Nothing
+
+evalText ::
+  MonadCddl m =>
+  CTree (Phase m) ->
+  m (Maybe Text)
+evalText = \case
+  Literal (Value (VText t) _) -> pure $ Just t
+  CTreeE ext -> evalExt ext evalText
   _ -> pure Nothing
 
 evalInterval ::
