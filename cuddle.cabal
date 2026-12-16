@@ -1,6 +1,6 @@
 cabal-version: 3.4
 name: cuddle
-version: 1.9.0.0
+version: 1.10.0.0
 synopsis: CDDL Generator and test utilities
 description:
   Cuddle is a library for generating and manipulating [CDDL](https://datatracker.ietf.org/doc/html/rfc8610).
@@ -54,6 +54,7 @@ library
     Codec.CBOR.Cuddle.Comments
     Codec.CBOR.Cuddle.Huddle
     Codec.CBOR.Cuddle.IndexMappable
+    Codec.CBOR.Cuddle.Interval
     Codec.CBOR.Cuddle.Parser
     Codec.CBOR.Cuddle.Parser.Lexer
     Codec.CBOR.Cuddle.Pretty
@@ -62,7 +63,7 @@ library
 
   build-depends:
     QuickCheck >=2.14.3,
-    antigen ^>=0.5,
+    antigen ^>=0.6,
     base >=4.18 && <5,
     base16-bytestring >=1.0.2,
     boxes >=0.1.5,

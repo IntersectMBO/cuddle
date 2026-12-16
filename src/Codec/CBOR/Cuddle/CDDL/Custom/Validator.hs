@@ -59,6 +59,9 @@ instance MonadCddl Validator where
     binds <- asks veLocal
     pure $ Map.lookup (Name t) binds
 
+  resolveExt (VValidator _ x) = pure $ Just x
+  resolveExt (VRuleRef n) = lookupCddl n
+
 instance MonadFail Validator where
   fail msg = Validator . ReaderT $ \_ -> Left $ T.pack msg
 

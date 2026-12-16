@@ -28,10 +28,14 @@ import Codec.CBOR.Cuddle.CDDL (Name (..))
 import Codec.CBOR.Cuddle.CDDL.CTree (CTreeRoot (..))
 import Codec.CBOR.Cuddle.CDDL.CTree qualified as CTree
 import Codec.CBOR.Cuddle.CDDL.Custom.Core (RuleTerm (..))
-import Codec.CBOR.Cuddle.CDDL.Custom.Generator (GenConfig (..), runCBORGen, twiddleAll)
+import Codec.CBOR.Cuddle.CDDL.Custom.Generator (GenConfig (..), runCBORGen)
 import Codec.CBOR.Cuddle.CDDL.Custom.Validator (TermValidator)
 import Codec.CBOR.Cuddle.CDDL.Postlude (appendPostlude)
-import Codec.CBOR.Cuddle.CDDL.Resolve (MonoReferenced, fullResolveCDDL)
+import Codec.CBOR.Cuddle.CDDL.Resolve (
+  MonoReferenced,
+  XXCTree (MGenerator, MValidator),
+  fullResolveCDDL,
+ )
 import Codec.CBOR.Cuddle.Huddle (
   CanQuantify (..),
   GroupDef,
@@ -117,10 +121,7 @@ genAndValidateRule description name resolvedCddl =
   prop description $ do
     let
       genCfg =
-        GenConfig
-          { gcRoot = mapIndex resolvedCddl
-          , gcTwiddle = twiddleAll
-          }
+        GenConfig $ mapIndex resolvedCddl
     cborTerm <- runAntiGen . runCBORGen genCfg $ generateFromName name
     let
       generatedCbor = toStrictByteString $ encodeTerm cborTerm
@@ -136,10 +137,12 @@ genAndValidateRule description name resolvedCddl =
 genAndValidateCddl :: String -> CTreeRoot MonoReferenced -> Spec
 genAndValidateCddl description resolvedCddl@(CTreeRoot m) = do
   let
-    isRule CTree.Group {} = False
-    isRule _ = True
+    isSingleRule (CTree.CTreeE (MGenerator _ x)) = isSingleRule x
+    isSingleRule (CTree.CTreeE (MValidator _ x)) = isSingleRule x
+    isSingleRule CTree.Group {} = False
+    isSingleRule _ = True
   describe description $ do
-    forM_ (Map.keys $ Map.filter isRule m) $ \name@(Name n) ->
+    forM_ (Map.keys $ Map.filter isSingleRule m) $ \name@(Name n) ->
       genAndValidateRule (T.unpack n) name resolvedCddl
 
 genAndValidateFromFile :: FilePath -> Spec
