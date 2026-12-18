@@ -1,4 +1,5 @@
 .direnv
+.envrc
 
 cabal.project.local
 .devenv
