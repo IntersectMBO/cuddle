@@ -539,14 +539,12 @@ unconstrained v = Constrained (CValue v) def []
 -- Type2, forming a Type1.
 data ValueConstraint a = ValueConstraint
   { applyConstraint :: C.Type2 HuddleStage -> C.Type1 HuddleStage
-  , showConstraint :: String
   }
 
 instance Default (ValueConstraint a) where
   def =
     ValueConstraint
       { applyConstraint = \x -> C.Type1 x Nothing mempty
-      , showConstraint = ""
       }
 
 -- | Marker that we can apply the size CtlOp to something. Not intended for
@@ -566,15 +564,12 @@ instance IsSizeable CGRefType
 -- | Things which can be used on the RHS of the '.size' operator.
 class IsSize a where
   sizeAsCDDL :: a -> C.Type2 HuddleStage
-  sizeAsString :: a -> String
 
 instance IsSize Word where
   sizeAsCDDL x = C.T2Value $ C.Value (C.VUInt $ fromIntegral x) mempty
-  sizeAsString = show
 
 instance IsSize Word64 where
   sizeAsCDDL x = C.T2Value $ C.Value (C.VUInt x) mempty
-  sizeAsString = show
 
 instance IsSize (Word64, Word64) where
   sizeAsCDDL (x, y) =
@@ -587,7 +582,6 @@ instance IsSize (Word64, Word64) where
               NE.:| []
           )
       )
-  sizeAsString (x, y) = show x <> ".." <> show y
 
 -- | Declare a size constraint on an int-style type or reference.
 --   Since 0.3.4 this has worked for reference types as well as values.
@@ -609,7 +603,6 @@ sized v sz =
             t2
             (Just (C.CtrlOp CtlOp.Size, sizeAsCDDL sz))
             mempty
-      , showConstraint = ".size " <> sizeAsString sz
       }
     []
 
@@ -628,7 +621,6 @@ cbor v r@(Rule n _ _) =
             t2
             (Just (C.CtrlOp CtlOp.Cbor, C.T2Name n Nothing))
             mempty
-      , showConstraint = ".cbor " <> T.unpack (unName n)
       }
     [r]
 
@@ -646,7 +638,6 @@ numericControl op v bound =
             t2
             (Just (C.CtrlOp op, C.T2Value (C.Value (C.VUInt $ fromIntegral bound) mempty)))
             mempty
-      , showConstraint = ".le " <> show bound
       }
     []
 
