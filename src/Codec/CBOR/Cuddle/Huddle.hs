@@ -77,6 +77,11 @@ module Codec.CBOR.Cuddle.Huddle (
   sized,
   cbor,
   le,
+  lt,
+  ge,
+  gt,
+  eq,
+  ne,
 
   -- * Ranged
   (...),
@@ -631,19 +636,37 @@ class IsComparable a
 instance IsComparable Int
 instance IsComparable GRef
 
-le :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
-le v bound =
+numericControl :: (IsComparable a, IsConstrainable c a) => CtlOp.CtlOp -> c -> Word64 -> Constrained
+numericControl op v bound =
   Constrained
     (toConstrainable v)
     ValueConstraint
       { applyConstraint = \t2 ->
           C.Type1
             t2
-            (Just (C.CtrlOp CtlOp.Le, C.T2Value (C.Value (C.VUInt $ fromIntegral bound) mempty)))
+            (Just (C.CtrlOp op, C.T2Value (C.Value (C.VUInt $ fromIntegral bound) mempty)))
             mempty
       , showConstraint = ".le " <> show bound
       }
     []
+
+lt :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+lt = numericControl CtlOp.Lt
+
+le :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+le = numericControl CtlOp.Le
+
+gt :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+gt = numericControl CtlOp.Gt
+
+ge :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+ge = numericControl CtlOp.Ge
+
+eq :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+eq = numericControl CtlOp.Eq
+
+ne :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+ne = numericControl CtlOp.Ne
 
 -- Ranges
 
