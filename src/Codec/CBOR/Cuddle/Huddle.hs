@@ -626,7 +626,8 @@ cbor v r@(Rule n _ _) =
 
 class IsComparable a
 instance IsComparable Int
-instance IsComparable GRef
+instance IsComparable CGRefType
+instance IsComparable CRefType
 
 numericControl :: (IsComparable a, IsConstrainable c a) => CtlOp.CtlOp -> c -> Word64 -> Constrained
 numericControl op v bound =
