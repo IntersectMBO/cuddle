@@ -71,6 +71,7 @@ library
     cborg >=0.2.10,
     containers >=0.6.7,
     data-default-class >=0.2,
+    extra,
     foldable1-classes-compat >=0.1.1,
     generic-optics >=2.2.1,
     generic-random,

@@ -107,14 +107,14 @@ import Codec.CBOR.Cuddle.Interval qualified as Interval
 import Codec.CBOR.Term (Term (..))
 import Codec.CBOR.Term qualified as CBOR
 import Codec.CBOR.Write qualified as CBOR
-import Control.Monad (forM, zipWithM)
+import Control.Monad (forM, when, zipWithM)
 import Control.Monad.Reader (asks)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Char (chr)
 import Data.Foldable (Foldable (..))
-import Data.Functor ((<&>))
 import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Ord (Down (..))
@@ -135,11 +135,11 @@ import Test.AntiGen (
   MonadAntiGen (..),
   annotate,
   antiChoose,
+  commitSuchThat,
   faultyBool,
   faultyNum,
   guardBranch,
   reweigh,
-  runAntiGen,
   (#!),
   (|!),
   (||!),
@@ -177,15 +177,6 @@ arbitrary = liftGen QC.arbitrary
 scale :: MonadGen m => (Int -> Int) -> m a -> m a
 scale f m = sized $ \n -> resize (f n) m
 
-suchThat :: Monad m => m a -> (a -> Bool) -> m a
-suchThat gen p = go 100
-  where
-    go (n :: Int)
-      | n > 0 = do
-          v <- gen
-          if p v then pure v else go $ pred n
-      | otherwise = error "Failed to generate a fitting value after 100 tries"
-
 --------------------------------------------------------------------------------
 -- Generator infrastructure
 --------------------------------------------------------------------------------
@@ -216,7 +207,7 @@ genHalf = go universe mempty
                     toHalf
                       <$> if genFromExclude
                         then elements $ toList exclude
-                        else antiRangeInInterval (-65504, 65504) rng `suchThat` (`Set.notMember` exclude)
+                        else antiRangeInInterval (-65504, 65504) rng `commitSuchThat` (`Set.notMember` exclude)
                   if isDenormalized half
                     then gen
                     else pure $ fromHalf half
@@ -381,7 +372,7 @@ genPostlude pt = go $ genPTerm pt
         p -> pure p |! genExcluding [PTAny, p]
 
 genInteger :: Interval Integer -> (Integer, Integer) -> TermGenerator Integer
-genInteger validRng invalidRng = go validRng mempty
+genInteger validRng universeRng = go validRng mempty
   where
     go validInterval excluded =
       TermGenerator
@@ -392,7 +383,7 @@ genInteger validRng invalidRng = go validRng mempty
                 else faultyBool False
             if genFromExclude
               then elements $ toList excluded
-              else antiRangeInInterval invalidRng validInterval `suchThat` (`Set.notMember` excluded)
+              else antiRangeInInterval universeRng validInterval `commitSuchThat` (`Set.notMember` excluded)
         , tgConstrain = \case
             Gen.Size szRule -> Just $ deferGen $ do
               sizes <- fromJust <$> evalInterval evalInteger szRule
@@ -415,15 +406,16 @@ genFloat = simpleGen arbitrary
 genDouble :: TermGenerator Double
 genDouble = simpleGen arbitrary
 
+intBounds :: (Integer, Integer)
+intBounds = (2 * nintMin, 2 * uintMax)
+
 -- | Given a CDDL postlude type, generates a value of that type
 genPTerm :: PTerm -> TermGenerator Term
 genPTerm = \case
   PTBool -> simpleGen $ TBool <$> arbitrary
-  -- For integers, introduce decision points that sometimes generate
-  -- out-of-bounds values
-  PTUInt -> TInteger <$> genInteger (0 ..= uintMax) outOfBounds
-  PTNInt -> TInteger <$> genInteger (nintMin ..= (-1)) outOfBounds
-  PTInt -> TInteger <$> genInteger (nintMin ..= uintMax) outOfBounds
+  PTUInt -> TInteger <$> genInteger (0 ..= uintMax) intBounds
+  PTNInt -> TInteger <$> genInteger (nintMin ..= (-1)) intBounds
+  PTInt -> TInteger <$> genInteger (nintMin ..= uintMax) intBounds
   PTHalf -> THalf <$> genHalf
   PTFloat -> TFloat <$> genFloat
   PTDouble -> TDouble <$> genDouble
@@ -432,8 +424,6 @@ genPTerm = \case
   PTAny -> simpleGen genTerm
   PTNil -> simpleGen $ pure TNull
   PTUndefined -> simpleGen $ pure $ TSimple 23
-  where
-    outOfBounds = (2 * nintMin, 2 * uintMax)
 
 --------------------------------------------------------------------------------
 -- Kinds of terms
@@ -455,17 +445,9 @@ singleTermList (SingleTerm x : xs) = (x :) <$> singleTermList xs
 singleTermList (PairTerm _ y : xs) = (y :) <$> singleTermList xs
 singleTermList _ = Nothing
 
--- | Remove all negative generators from the `AntiGen`.
-dropNegativeGen :: MonadAntiGen m => m a -> m a
-dropNegativeGen = mapAntiGen $ liftGen . runAntiGen
-
 --------------------------------------------------------------------------------
 -- Generator functions
 --------------------------------------------------------------------------------
-
-range :: Enum a => RangeBound -> a -> a -> (a, a)
-range ClOpen x y = (x, pred y)
-range Closed x y = (x, y)
 
 genBetween ::
   ( Integral a
@@ -487,14 +469,12 @@ genForCTree node = case node of
   CTree.Postlude pt -> SingleTerm <$> genPostlude pt
   CTree.Map nodes -> genMap nodes
   CTree.Array nodes -> genArray nodes
-  CTree.Choice (NE.toList -> nodes) -> simpleGen $ do
-    ix <- choose (0, length nodes - 1)
-    tgGenerator . genForCTree $ nodes !! ix
+  CTree.Choice nodes -> genChoice nodes
   CTree.Group nodes -> simpleGen $ GroupTerm <$> traverse (tgGenerator . genForCTree) nodes
   CTree.KV key value _cut -> genKV key value
   CTree.Occur item occurs ->
     applyOccurenceIndicator occurs (genForCTree item)
-  CTree.Range from to bounds -> simpleGen $ genRange from to bounds
+  CTree.Range from to bounds -> genRange from to bounds
   CTree.Control op target controller -> genControl op target controller
   CTree.Enum tree -> genEnum tree
   CTree.Unwrap n -> genForCTree n
@@ -513,10 +493,28 @@ validateAgainstRuleM term rule = do
   cTreeRoot <- getRoot
   pure $ validateAgainstRule cTreeRoot term rule
 
+ensureZap :: CTree GenPhase -> CBORGen RuleTerm -> CBORGen RuleTerm
+ensureZap rule gen = do
+  (zapped, term) <- sense gen
+  when zapped $ do
+    let
+      unS = \case
+        SingleTerm t -> t
+        _ -> error "Expected a single term"
+    validation <- validateAgainstRuleM (unS term) rule
+    guardBranch $ isInvalid validation
+  pure term
+
+genChoice :: NonEmpty (CTree GenPhase) -> TermGenerator RuleTerm
+genChoice nodes = simpleGen $ ensureZap (CTree.Choice nodes) $ do
+  ix <- choose (0, length nodes - 1)
+  rTerm <- tgGenerator . genForCTree $ nodes NE.!! ix
+  pure rTerm
+
 -- | Generate a map from a list of nodes
 genMap ::
   HasCallStack => [CTree GenPhase] -> TermGenerator RuleTerm
-genMap nodes = simpleGen $ do
+genMap nodes = simpleGen $ ensureZap (CTree.Map nodes) $ do
   let
     elemsNeeded KV {} = 1
     elemsNeeded (Occur _ OIOneOrMore) = 1
@@ -620,7 +618,7 @@ genMap nodes = simpleGen $ do
               Occur x _ -> keyIsInvalidAgainstNode term x
               node -> error $ "Unexpected node: " <> showSimple node
           junkKV <-
-            (,) <$> (genTerm `suchThat` \t -> all (keyIsInvalidAgainstNode t) nodes) <*> genTerm
+            (,) <$> (genTerm `commitSuchThat` \t -> all (keyIsInvalidAgainstNode t) nodes) <*> genTerm
           pure $ junkKV : items
       shuffledItems <- liftGen $ shuffle items'
       SingleTerm <$> twiddleMap shuffledItems
@@ -628,7 +626,7 @@ genMap nodes = simpleGen $ do
 
 -- | Generate an array from a list of nodes
 genArray :: HasCallStack => [CTree GenPhase] -> TermGenerator RuleTerm
-genArray nodes = simpleGen generator
+genArray nodes = simpleGen $ ensureZap (CTree.Array nodes) generator
   where
     generator :: CBORGen RuleTerm
     generator = do
@@ -650,7 +648,7 @@ genArray nodes = simpleGen generator
                   let
                     (lInit, lTail) = splitAt idx ts
                   twiddleArray $ lInit <> [junkElem] <> lTail
-              genCorruptedList `suchThat` \l -> isInvalid $ validateAgainstRule cTreeRoot l (Array nodes)
+              genCorruptedList `commitSuchThat` \l -> isInvalid $ validateAgainstRule cTreeRoot l (Array nodes)
         Nothing -> error "Something weird happened which shouldn't be possible"
 
 -- | Generate a key-value pair
@@ -673,25 +671,12 @@ genRange ::
   CTree GenPhase ->
   CTree GenPhase ->
   RangeBound ->
-  CBORGen RuleTerm
-genRange from to bounds = do
-  term1 <- dropNegativeGen . tgGenerator $ genForCTree from
-  term2 <- dropNegativeGen . tgGenerator $ genForCTree to
-  case (term1, term2) of
-    (SingleTerm (TInt a), SingleTerm (TInt b))
-      | a <= b -> genBetween (range bounds a b) <&> SingleTerm . TInt
-    (SingleTerm (TInt a), SingleTerm (TInteger b))
-      | fromIntegral a <= b ->
-          genBetween (range bounds (fromIntegral a) b) <&> SingleTerm . TInteger
-    (SingleTerm (TInteger a), SingleTerm (TInteger b))
-      | a <= b -> genBetween (range bounds a b) <&> SingleTerm . TInteger
-    (SingleTerm (THalf a), SingleTerm (THalf b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . THalf
-    (SingleTerm (TFloat a), SingleTerm (TFloat b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . TFloat
-    (SingleTerm (TDouble a), SingleTerm (TDouble b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . TDouble
-    (a, b) -> error $ "invalid range (a = " <> show a <> ", b = " <> show b <> ")"
+  TermGenerator RuleTerm
+genRange from to bounds = deferGen $ do
+  mInterval <- evalInterval evalInteger (CTree.Range from to bounds)
+  case mInterval of
+    Just interval -> pure $ SingleTerm . TInteger <$> genInteger interval intBounds
+    Nothing -> error "Only integer ranges are supported at the moment"
 
 -- | Generate a value with a control operator applied
 genControl ::

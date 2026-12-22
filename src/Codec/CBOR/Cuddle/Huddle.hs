@@ -77,6 +77,11 @@ module Codec.CBOR.Cuddle.Huddle (
   sized,
   cbor,
   le,
+  lt,
+  ge,
+  gt,
+  eq,
+  ne,
 
   -- * Ranged
   (...),
@@ -534,14 +539,12 @@ unconstrained v = Constrained (CValue v) def []
 -- Type2, forming a Type1.
 data ValueConstraint a = ValueConstraint
   { applyConstraint :: C.Type2 HuddleStage -> C.Type1 HuddleStage
-  , showConstraint :: String
   }
 
 instance Default (ValueConstraint a) where
   def =
     ValueConstraint
       { applyConstraint = \x -> C.Type1 x Nothing mempty
-      , showConstraint = ""
       }
 
 -- | Marker that we can apply the size CtlOp to something. Not intended for
@@ -561,15 +564,12 @@ instance IsSizeable CGRefType
 -- | Things which can be used on the RHS of the '.size' operator.
 class IsSize a where
   sizeAsCDDL :: a -> C.Type2 HuddleStage
-  sizeAsString :: a -> String
 
 instance IsSize Word where
   sizeAsCDDL x = C.T2Value $ C.Value (C.VUInt $ fromIntegral x) mempty
-  sizeAsString = show
 
 instance IsSize Word64 where
   sizeAsCDDL x = C.T2Value $ C.Value (C.VUInt x) mempty
-  sizeAsString = show
 
 instance IsSize (Word64, Word64) where
   sizeAsCDDL (x, y) =
@@ -582,7 +582,6 @@ instance IsSize (Word64, Word64) where
               NE.:| []
           )
       )
-  sizeAsString (x, y) = show x <> ".." <> show y
 
 -- | Declare a size constraint on an int-style type or reference.
 --   Since 0.3.4 this has worked for reference types as well as values.
@@ -604,7 +603,6 @@ sized v sz =
             t2
             (Just (C.CtrlOp CtlOp.Size, sizeAsCDDL sz))
             mempty
-      , showConstraint = ".size " <> sizeAsString sz
       }
     []
 
@@ -623,27 +621,44 @@ cbor v r@(Rule n _ _) =
             t2
             (Just (C.CtrlOp CtlOp.Cbor, C.T2Name n Nothing))
             mempty
-      , showConstraint = ".cbor " <> T.unpack (unName n)
       }
     [r]
 
 class IsComparable a
 instance IsComparable Int
-instance IsComparable GRef
+instance IsComparable CGRefType
+instance IsComparable CRefType
 
-le :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
-le v bound =
+numericControl :: (IsComparable a, IsConstrainable c a) => CtlOp.CtlOp -> c -> Word64 -> Constrained
+numericControl op v bound =
   Constrained
     (toConstrainable v)
     ValueConstraint
       { applyConstraint = \t2 ->
           C.Type1
             t2
-            (Just (C.CtrlOp CtlOp.Le, C.T2Value (C.Value (C.VUInt $ fromIntegral bound) mempty)))
+            (Just (C.CtrlOp op, C.T2Value (C.Value (C.VUInt $ fromIntegral bound) mempty)))
             mempty
-      , showConstraint = ".le " <> show bound
       }
     []
+
+lt :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+lt = numericControl CtlOp.Lt
+
+le :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+le = numericControl CtlOp.Le
+
+gt :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+gt = numericControl CtlOp.Gt
+
+ge :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+ge = numericControl CtlOp.Ge
+
+eq :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+eq = numericControl CtlOp.Eq
+
+ne :: (IsComparable a, IsConstrainable c a) => c -> Word64 -> Constrained
+ne = numericControl CtlOp.Ne
 
 -- Ranges
 
