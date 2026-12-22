@@ -114,6 +114,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Char (chr)
 import Data.Foldable (Foldable (..))
 import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Ord (Down (..))
@@ -126,7 +127,6 @@ import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Builder (toLazyText)
 import Data.Text.Lazy.Builder qualified as LB
 import Data.Word (Word64, Word8)
-import Extra (allM)
 import GHC.Float (double2Float)
 import GHC.Stack (HasCallStack)
 import Numeric.Half (fromHalf, toHalf)
@@ -177,15 +177,6 @@ arbitrary = liftGen QC.arbitrary
 scale :: MonadGen m => (Int -> Int) -> m a -> m a
 scale f m = sized $ \n -> resize (f n) m
 
-suchThat :: Monad m => m a -> (a -> Bool) -> m a
-suchThat gen p = go 100
-  where
-    go (n :: Int)
-      | n > 0 = do
-          v <- gen
-          if p v then pure v else go $ pred n
-      | otherwise = error "Failed to generate a fitting value after 100 tries"
-
 --------------------------------------------------------------------------------
 -- Generator infrastructure
 --------------------------------------------------------------------------------
@@ -216,7 +207,7 @@ genHalf = go universe mempty
                     toHalf
                       <$> if genFromExclude
                         then elements $ toList exclude
-                        else antiRangeInInterval (-65504, 65504) rng `suchThat` (`Set.notMember` exclude)
+                        else antiRangeInInterval (-65504, 65504) rng `commitSuchThat` (`Set.notMember` exclude)
                   if isDenormalized half
                     then gen
                     else pure $ fromHalf half
@@ -478,16 +469,7 @@ genForCTree node = case node of
   CTree.Postlude pt -> SingleTerm <$> genPostlude pt
   CTree.Map nodes -> genMap nodes
   CTree.Array nodes -> genArray nodes
-  CTree.Choice (NE.toList -> nodes) -> simpleGen $ do
-    ix <- choose (0, length nodes - 1)
-    (zapped, rTerm) <- sense $ tgGenerator . genForCTree $ nodes !! ix
-    let
-      term = case rTerm of
-        SingleTerm t -> t
-        _ -> error "Choice only supports single terms at the moment"
-      isInvalidAgainstNode = fmap isInvalid . validateAgainstRuleM term
-    when zapped $ guardBranch =<< allM isInvalidAgainstNode nodes
-    pure rTerm
+  CTree.Choice nodes -> genChoice nodes
   CTree.Group nodes -> simpleGen $ GroupTerm <$> traverse (tgGenerator . genForCTree) nodes
   CTree.KV key value _cut -> genKV key value
   CTree.Occur item occurs ->
@@ -511,10 +493,28 @@ validateAgainstRuleM term rule = do
   cTreeRoot <- getRoot
   pure $ validateAgainstRule cTreeRoot term rule
 
+ensureZap :: CTree GenPhase -> CBORGen RuleTerm -> CBORGen RuleTerm
+ensureZap rule gen = do
+  (zapped, term) <- sense gen
+  when zapped $ do
+    let
+      unS = \case
+        SingleTerm t -> t
+        _ -> error "Expected a single term"
+    validation <- validateAgainstRuleM (unS term) rule
+    guardBranch $ isInvalid validation
+  pure term
+
+genChoice :: NonEmpty (CTree GenPhase) -> TermGenerator RuleTerm
+genChoice nodes = simpleGen $ ensureZap (CTree.Choice nodes) $ do
+  ix <- choose (0, length nodes - 1)
+  rTerm <- tgGenerator . genForCTree $ nodes NE.!! ix
+  pure rTerm
+
 -- | Generate a map from a list of nodes
 genMap ::
   HasCallStack => [CTree GenPhase] -> TermGenerator RuleTerm
-genMap nodes = simpleGen $ do
+genMap nodes = simpleGen $ ensureZap (CTree.Map nodes) $ do
   let
     elemsNeeded KV {} = 1
     elemsNeeded (Occur _ OIOneOrMore) = 1
@@ -618,7 +618,7 @@ genMap nodes = simpleGen $ do
               Occur x _ -> keyIsInvalidAgainstNode term x
               node -> error $ "Unexpected node: " <> showSimple node
           junkKV <-
-            (,) <$> (genTerm `suchThat` \t -> all (keyIsInvalidAgainstNode t) nodes) <*> genTerm
+            (,) <$> (genTerm `commitSuchThat` \t -> all (keyIsInvalidAgainstNode t) nodes) <*> genTerm
           pure $ junkKV : items
       shuffledItems <- liftGen $ shuffle items'
       SingleTerm <$> twiddleMap shuffledItems
@@ -626,7 +626,7 @@ genMap nodes = simpleGen $ do
 
 -- | Generate an array from a list of nodes
 genArray :: HasCallStack => [CTree GenPhase] -> TermGenerator RuleTerm
-genArray nodes = simpleGen generator
+genArray nodes = simpleGen $ ensureZap (CTree.Array nodes) generator
   where
     generator :: CBORGen RuleTerm
     generator = do
@@ -648,7 +648,7 @@ genArray nodes = simpleGen generator
                   let
                     (lInit, lTail) = splitAt idx ts
                   twiddleArray $ lInit <> [junkElem] <> lTail
-              genCorruptedList `suchThat` \l -> isInvalid $ validateAgainstRule cTreeRoot l (Array nodes)
+              genCorruptedList `commitSuchThat` \l -> isInvalid $ validateAgainstRule cTreeRoot l (Array nodes)
         Nothing -> error "Something weird happened which shouldn't be possible"
 
 -- | Generate a key-value pair
