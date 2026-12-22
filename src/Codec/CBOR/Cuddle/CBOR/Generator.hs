@@ -113,7 +113,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Char (chr)
 import Data.Foldable (Foldable (..))
-import Data.Functor ((<&>))
 import Data.List (sortOn)
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromJust, fromMaybe)
@@ -136,11 +135,11 @@ import Test.AntiGen (
   MonadAntiGen (..),
   annotate,
   antiChoose,
+  commitSuchThat,
   faultyBool,
   faultyNum,
   guardBranch,
   reweigh,
-  runAntiGen,
   (#!),
   (|!),
   (||!),
@@ -382,7 +381,7 @@ genPostlude pt = go $ genPTerm pt
         p -> pure p |! genExcluding [PTAny, p]
 
 genInteger :: Interval Integer -> (Integer, Integer) -> TermGenerator Integer
-genInteger validRng invalidRng = go validRng mempty
+genInteger validRng universeRng = go validRng mempty
   where
     go validInterval excluded =
       TermGenerator
@@ -393,7 +392,7 @@ genInteger validRng invalidRng = go validRng mempty
                 else faultyBool False
             if genFromExclude
               then elements $ toList excluded
-              else antiRangeInInterval invalidRng validInterval `suchThat` (`Set.notMember` excluded)
+              else antiRangeInInterval universeRng validInterval `commitSuchThat` (`Set.notMember` excluded)
         , tgConstrain = \case
             Gen.Size szRule -> Just $ deferGen $ do
               sizes <- fromJust <$> evalInterval evalInteger szRule
@@ -416,15 +415,16 @@ genFloat = simpleGen arbitrary
 genDouble :: TermGenerator Double
 genDouble = simpleGen arbitrary
 
+intBounds :: (Integer, Integer)
+intBounds = (2 * nintMin, 2 * uintMax)
+
 -- | Given a CDDL postlude type, generates a value of that type
 genPTerm :: PTerm -> TermGenerator Term
 genPTerm = \case
   PTBool -> simpleGen $ TBool <$> arbitrary
-  -- For integers, introduce decision points that sometimes generate
-  -- out-of-bounds values
-  PTUInt -> TInteger <$> genInteger (0 ..= uintMax) outOfBounds
-  PTNInt -> TInteger <$> genInteger (nintMin ..= (-1)) outOfBounds
-  PTInt -> TInteger <$> genInteger (nintMin ..= uintMax) outOfBounds
+  PTUInt -> TInteger <$> genInteger (0 ..= uintMax) intBounds
+  PTNInt -> TInteger <$> genInteger (nintMin ..= (-1)) intBounds
+  PTInt -> TInteger <$> genInteger (nintMin ..= uintMax) intBounds
   PTHalf -> THalf <$> genHalf
   PTFloat -> TFloat <$> genFloat
   PTDouble -> TDouble <$> genDouble
@@ -433,8 +433,6 @@ genPTerm = \case
   PTAny -> simpleGen genTerm
   PTNil -> simpleGen $ pure TNull
   PTUndefined -> simpleGen $ pure $ TSimple 23
-  where
-    outOfBounds = (2 * nintMin, 2 * uintMax)
 
 --------------------------------------------------------------------------------
 -- Kinds of terms
@@ -456,17 +454,9 @@ singleTermList (SingleTerm x : xs) = (x :) <$> singleTermList xs
 singleTermList (PairTerm _ y : xs) = (y :) <$> singleTermList xs
 singleTermList _ = Nothing
 
--- | Remove all negative generators from the `AntiGen`.
-dropNegativeGen :: MonadAntiGen m => m a -> m a
-dropNegativeGen = mapAntiGen $ liftGen . runAntiGen
-
 --------------------------------------------------------------------------------
 -- Generator functions
 --------------------------------------------------------------------------------
-
-range :: Enum a => RangeBound -> a -> a -> (a, a)
-range ClOpen x y = (x, pred y)
-range Closed x y = (x, y)
 
 genBetween ::
   ( Integral a
@@ -502,7 +492,7 @@ genForCTree node = case node of
   CTree.KV key value _cut -> genKV key value
   CTree.Occur item occurs ->
     applyOccurenceIndicator occurs (genForCTree item)
-  CTree.Range from to bounds -> simpleGen $ genRange from to bounds
+  CTree.Range from to bounds -> genRange from to bounds
   CTree.Control op target controller -> genControl op target controller
   CTree.Enum tree -> genEnum tree
   CTree.Unwrap n -> genForCTree n
@@ -681,25 +671,12 @@ genRange ::
   CTree GenPhase ->
   CTree GenPhase ->
   RangeBound ->
-  CBORGen RuleTerm
-genRange from to bounds = do
-  term1 <- dropNegativeGen . tgGenerator $ genForCTree from
-  term2 <- dropNegativeGen . tgGenerator $ genForCTree to
-  case (term1, term2) of
-    (SingleTerm (TInt a), SingleTerm (TInt b))
-      | a <= b -> genBetween (range bounds a b) <&> SingleTerm . TInt
-    (SingleTerm (TInt a), SingleTerm (TInteger b))
-      | fromIntegral a <= b ->
-          genBetween (range bounds (fromIntegral a) b) <&> SingleTerm . TInteger
-    (SingleTerm (TInteger a), SingleTerm (TInteger b))
-      | a <= b -> genBetween (range bounds a b) <&> SingleTerm . TInteger
-    (SingleTerm (THalf a), SingleTerm (THalf b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . THalf
-    (SingleTerm (TFloat a), SingleTerm (TFloat b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . TFloat
-    (SingleTerm (TDouble a), SingleTerm (TDouble b))
-      | a <= b -> choose (range bounds a b) <&> SingleTerm . TDouble
-    (a, b) -> error $ "invalid range (a = " <> show a <> ", b = " <> show b <> ")"
+  TermGenerator RuleTerm
+genRange from to bounds = deferGen $ do
+  mInterval <- evalInterval evalInteger (CTree.Range from to bounds)
+  case mInterval of
+    Just interval -> pure $ SingleTerm . TInteger <$> genInteger interval intBounds
+    Nothing -> error "Only integer ranges are supported at the moment"
 
 -- | Generate a value with a control operator applied
 genControl ::
